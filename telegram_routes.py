@@ -6,6 +6,7 @@ import telebot
 from telebot.formatting import escape_markdown
 from telebot.types import Message
 
+from handlers import HandlerRegistry
 from post_data_sender import PostDataSender
 from post_handling_policies import DescriptionPolicy, PostHandlingPolicies, SpoilerPolicy
 from post_orchestrator import PostOrchestrator
@@ -22,6 +23,8 @@ class TelegramRoutes:
         handlers_to_process,
         supported_sites_regex: str,
         post_orchestrator: PostOrchestrator,
+        *,
+        handler_registry: HandlerRegistry,
     ) -> None:
         self.bot = bot
         self.config = config
@@ -31,6 +34,7 @@ class TelegramRoutes:
         self.handlers_to_process = handlers_to_process
         self.supported_sites_regex = supported_sites_regex
         self.post_orchestrator = post_orchestrator
+        self.handler_registry = handler_registry
 
     def _is_allowed_user(self, message: Message) -> bool:
         return (
@@ -65,10 +69,14 @@ class TelegramRoutes:
 
             msg_content = message.text.split()
 
+            matched = False
             for handler in self.handlers_to_process:
+                if not self._site_allowed(message, handler.SITE_NAME):
+                    continue
                 links = self._extract_site_links(
                     msg_content, handler.URL_REGEX)
                 for link in links:
+                    matched = True
                     self.post_orchestrator.process_link_for_handler(
                         message,
                         link,
@@ -76,18 +84,29 @@ class TelegramRoutes:
                         post_handling_policies=post_handling_policies,
                     )
 
+            if not matched:
+                self._reply_unsupported_in_private(message)
+
         @self.bot.message_handler(regexp="http", func=self._is_allowed_user)
         def handle_link(message: Message) -> None:
-            if message.chat.id not in self.allowed_chats:
-                self.bot.reply_to(message, "This site is not supported yet\.")
+            self._reply_unsupported_in_private(message)
 
         @self.bot.message_handler(regexp="test", func=self._is_allowed_user)
         def test(message: Message) -> None:
             pass
 
+    def _reply_unsupported_in_private(self, message: Message) -> None:
+        if message.chat.type == "private":
+            self.bot.reply_to(message, escape_markdown("This site is not supported yet."))
+
+    def _site_allowed(self, message: Message, site: str) -> bool:
+        return self.handler_registry.site_allowed_in_chat(site, message.chat.id, message.chat.type)
+
     def register_special_derpibooru_handler(self, booru_handler, post_data_sender: PostDataSender) -> None:
         @self.bot.message_handler(regexp=r"^\s*(>>|»)[!?]?\d+\s*", func=self._is_allowed_user)
         def handle_derpibooru_magic_character_request(message: Message) -> None:
+            if not self._site_allowed(message, booru_handler.SITE_NAME):
+                return
             msg_text = message.text.strip()
             msg_text = msg_text.lstrip(">>").lstrip("»")
 

@@ -15,6 +15,13 @@ owner_username = @example
 # Names: 9gag, twitter, instagram, booru, demoty, tiktok, youtube, mastodon, streamable, bluesky.
 # Blank preserves the per-site enabled settings below. [] disables all site handlers.
 enabled =
+# Optional DM override. Blank inherits enabled. ALL uses all configured handlers.
+private =
+
+[sites.groups]
+# Optional per-group overrides by Telegram chat ID. Unlisted groups inherit enabled.
+# -10002137 = ["9gag", "youtube", "streamable", "bluesky"]
+# -100042069 = ["9gag", "youtube", "streamable", "bluesky", "twitter"]
 
 [telegram]
 # public uses api.telegram.org. local starts a dedicated telegram-bot-api server.

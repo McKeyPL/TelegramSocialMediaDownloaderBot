@@ -69,9 +69,9 @@ class IntegrationTests(unittest.TestCase):
             return handler
         return register
 
-    def dispatch(self, url):
+    def dispatch(self, url, *, chat_id=-10002137, chat_type="supergroup"):
         message = SimpleNamespace(
-            text=url, from_user=SimpleNamespace(id=7), chat=SimpleNamespace(id=-10002137),
+            text=url, from_user=SimpleNamespace(id=7), chat=SimpleNamespace(id=chat_id, type=chat_type),
             message_id=10, id=10, forward_origin=None,
         )
         for options, handler in self.routes:
@@ -94,8 +94,9 @@ class IntegrationTests(unittest.TestCase):
 
     def test_allowed_users_all_and_restricted_chat(self):
         message = SimpleNamespace(from_user=SimpleNamespace(id=7), chat=SimpleNamespace(id=8))
-        all_users = TelegramRoutes(self.telegram, self.config, None, [], 99, [], "", Mock())
-        restricted = TelegramRoutes(self.telegram, self.config, [1], [8], 99, [], "", Mock())
+        registry = HandlerRegistry([])
+        all_users = TelegramRoutes(self.telegram, self.config, None, [], 99, [], "", Mock(), handler_registry=registry)
+        restricted = TelegramRoutes(self.telegram, self.config, [1], [8], 99, [], "", Mock(), handler_registry=registry)
         self.assertTrue(all_users._is_allowed_user(message))
         self.assertTrue(restricted._is_allowed_user(message))
         message.chat.id = 9
@@ -148,6 +149,33 @@ class IntegrationTests(unittest.TestCase):
         for url in ("https://x.com/user/status/1", "https://instagram.com/p/example",
                     "https://derpibooru.org/123", ">>?123", MASTODON_URL, MISSKEY_URL):
             self.assertFalse(any(pattern != "http" and re.search(pattern, url) for pattern in patterns))
+
+    def test_site_routing_by_chat(self):
+        self.config["instagram"]["enabled"] = "no"
+        self.config["sites"]["enabled"] = '["9gag"]'
+        self.config["sites"]["private"] = "ALL"
+        self.config["sites.groups"] = {"-1001": '["9gag", "twitter"]', "-1002": "[]"}
+        self.start_offline_bot()
+        twitter_url = "https://x.com/user/status/1"
+        with (
+            patch("post_orchestrator.PostOrchestrator.process_link_for_handler") as process,
+            patch("handlers.booru_handler.BooruHandler.handle_with_options", return_value=None) as booru,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.dispatch(twitter_url, chat_id=-1001)
+            self.dispatch(twitter_url, chat_id=7, chat_type="private")
+            self.dispatch(twitter_url, chat_id=-1002)
+            self.dispatch(twitter_url, chat_type="group")
+            self.dispatch("https://example.org/", chat_type="group")
+            self.dispatch("https://example.org/", chat_type="supergroup")
+            self.dispatch(">>123", chat_id=-1001)
+            self.dispatch(">>123", chat_id=7, chat_type="private")
+            self.assertEqual([call.args[0].chat.id for call in process.call_args_list], [-1001, 7])
+            booru.assert_called_once()
+            self.telegram.reply_to.assert_not_called()
+
+        self.dispatch("https://example.org/", chat_id=7, chat_type="private")
+        self.telegram.reply_to.assert_called_once()
 
     def test_site_allowlist_rejects_unknown_names(self):
         self.config["sites"]["enabled"] = '["unknown"]'

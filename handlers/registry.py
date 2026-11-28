@@ -16,26 +16,54 @@ from .youtube_handler import YouTubeHandler
 
 
 class HandlerRegistry:
-    def __init__(self, handlers: list[MediaHandler]):
+    def __init__(
+        self,
+        handlers: list[MediaHandler],
+        default_sites: set[str] | None = None,
+        private_sites: set[str] | None = None,
+        group_sites: dict[int, set[str] | None] | None = None,
+    ):
         self._handlers = handlers
+        self._default_sites = default_sites
+        self._private_sites = private_sites
+        self._group_sites = group_sites or {}
 
     @classmethod
     def create_from_config(cls, config: ConfigParser, *, media_policy: MediaPolicy | None = None):
         policy = media_policy or MediaPolicy.from_config(config)
-        configured = config.get("sites", "enabled", fallback="").strip()
-        enabled_sites = None
-        if configured:
-            known_sites = {
-                handler.SITE_NAME for handler in (
-                    BooruHandler, InstagramHandler, NineGagHandler, TikTokHandler, TwitterHandler,
-                    DemotyHandler, YouTubeHandler, MastodonHandler, StreamableHandler, BlueskyHandler,
-                )
-            }
-            enabled_sites = json.loads(configured)
-            if not isinstance(enabled_sites, list) or any(
-                not isinstance(site, str) or site not in known_sites for site in enabled_sites
+        known_sites = {
+            handler.SITE_NAME for handler in (
+                BooruHandler, InstagramHandler, NineGagHandler, TikTokHandler, TwitterHandler,
+                DemotyHandler, YouTubeHandler, MastodonHandler, StreamableHandler, BlueskyHandler,
+            )
+        }
+
+        def parse_sites(value: str, setting: str) -> set[str] | None:
+            if value.strip().upper() == "ALL":
+                return None
+            try:
+                names = json.loads(value)
+            except ValueError as exc:
+                raise ValueError(f"{setting} must be ALL or a JSON list of known site names.") from exc
+            if not isinstance(names, list) or any(
+                not isinstance(name, str) or name not in known_sites for name in names
             ):
-                raise ValueError("[sites] enabled must be a JSON list of known site names.")
+                raise ValueError(f"{setting} must be ALL or a JSON list of known site names.")
+            return set(names)
+
+        default_value = config.get("sites", "enabled", fallback="").strip()
+        default_sites = parse_sites(default_value, "[sites] enabled") if default_value else None
+        private_value = config.get("sites", "private", fallback="").strip()
+        private_sites = parse_sites(private_value, "[sites] private") if private_value else default_sites
+        group_sites = {}
+        if config.has_section("sites.groups"):
+            for group_id, value in config.items("sites.groups"):
+                if not group_id.startswith("-") or not group_id[1:].isascii() or not group_id[1:].isdecimal():
+                    raise ValueError("[sites.groups] keys must be negative Telegram group IDs.")
+                group_sites[int(group_id)] = parse_sites(value, f"[sites.groups] {group_id}")
+
+        scopes = [default_sites, private_sites, *group_sites.values()]
+        enabled_sites = None if None in scopes else set().union(*scopes)
 
         handlers = [
             BooruHandler(),
@@ -61,7 +89,15 @@ class HandlerRegistry:
             for handler in handlers:
                 if handler.SITE_NAME not in enabled_sites:
                     handler.enabled = False
-        return cls(handlers)
+        return cls(handlers, default_sites, private_sites, group_sites)
+
+    def site_allowed_in_chat(self, site: str, chat_id: int, chat_type: str) -> bool:
+        sites = self._default_sites
+        if chat_type == "private":
+            sites = self._private_sites
+        elif chat_type in ("group", "supergroup"):
+            sites = self._group_sites.get(chat_id, sites)
+        return sites is None or site in sites
 
     def get_all_handlers(self) -> list[MediaHandler]:
         return self._handlers

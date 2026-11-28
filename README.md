@@ -25,7 +25,14 @@ To split sites between bots sharing a chat, set an optional allowlist in `config
 ```ini
 [sites]
 enabled = ["9gag", "youtube", "streamable", "bluesky"]
+private = ALL
+
+[sites.groups]
+-10002137 = ["9gag", "youtube", "streamable", "bluesky"]
+-100042069 = ["9gag", "youtube", "streamable", "bluesky", "twitter"]
 ```
+
+`enabled` is the default for groups without an override and for DMs when `private` is blank. Group entries and `private` replace the default list for their chat. Use `ALL` to use all handlers enabled by their own settings or `[]` to disable all modules in a chat. Existing access rules in `[config]` still apply. Restart the bot to load changes. The unsupported-site reply is sent only in DMs.
 
 | Mode | Processes and uploads |
 | --- | --- |

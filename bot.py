@@ -125,6 +125,7 @@ def main() -> None:
         handlers_to_process,
         supported_sites_regex,
         post_orchestrator,
+        handler_registry=handler_registry,
     )
     routes.register_handlers()
     if booru_handler.enabled:
