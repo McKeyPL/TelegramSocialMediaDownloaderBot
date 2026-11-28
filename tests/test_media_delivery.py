@@ -37,6 +37,22 @@ class MediaPolicyTests(unittest.TestCase):
         self.assertEqual(policy.duration_limit(), 1800)
         self.assertEqual(policy.timeout, 1200)
 
+    def test_unlimited_local_youtube_duration_preserves_byte_limit(self):
+        config = ConfigParser()
+        config.read_dict({
+            "telegram": {"mode": "local", "max_upload_mb": "1999"},
+            "downloads": {"max_size_mb": "1999", "max_duration_minutes": "0"},
+        })
+        handler = YouTubeHandler(policy=MediaPolicy.from_config(config))
+        with (
+            patch("yt_dlp_wrapper.get_video_info", return_value={"duration": 8300}),
+            patch("yt_dlp_wrapper.download", return_value=("clip.mp4", {"id": "clip"})) as download,
+        ):
+            self.assertEqual(handler.handle(SOURCE).post_type, "media")
+        self.assertIsNone(download.call_args.kwargs["max_duration"])
+        self.assertEqual(download.call_args.kwargs["max_filesize"], 1_999_000_000)
+        self.assertEqual(handler.policy.upload_limit(), 1_999_000_000)
+
     def test_invalid_limit_fails_startup(self):
         config = ConfigParser()
         config.read_dict({"downloads": {"max_size_mb": "-1"}})

@@ -26,19 +26,21 @@ class MediaPolicy:
         if mode not in {"public", "local"}:
             raise ValueError("[telegram] mode must be public or local")
 
-        def optional_limit(section, key, unit=1):
+        def optional_limit(section, key, unit=1, *, allow_zero=False):
             raw = config.get(section, key, fallback="").strip()
             if not raw:
                 return None
-            if not raw.isascii() or not raw.isdecimal() or int(raw) <= 0:
-                raise ValueError(f"[{section}] {key} must be a positive whole number")
+            minimum = 0 if allow_zero else 1
+            if not raw.isascii() or not raw.isdecimal() or int(raw) < minimum:
+                qualifier = "nonnegative" if allow_zero else "positive"
+                raise ValueError(f"[{section}] {key} must be a {qualifier} whole number")
             return int(raw) * unit
 
         return cls(
             local=mode == "local",
             max_upload_bytes=optional_limit("telegram", "max_upload_mb", MB),
             max_download_bytes=optional_limit("downloads", "max_size_mb", MB),
-            max_duration_seconds=optional_limit("downloads", "max_duration_minutes", 60),
+            max_duration_seconds=optional_limit("downloads", "max_duration_minutes", 60, allow_zero=True),
             upload_timeout=optional_limit("telegram", "upload_timeout"),
         )
 
@@ -52,7 +54,9 @@ class MediaPolicy:
         return self.max_download_bytes or (LOCAL_UPLOAD_BYTES if self.local else public_default)
 
     def duration_limit(self, default: int | None = None) -> int | None:
-        return self.max_duration_seconds or default
+        if self.max_duration_seconds is None:
+            return default
+        return self.max_duration_seconds or None
 
     @property
     def timeout(self) -> int:

@@ -43,6 +43,7 @@ upload_timeout =
 [downloads]
 # Optional size in decimal MB and video duration in minutes.
 max_size_mb =
+# Set to 0 for unlimited duration. Blank keeps each handler default.
 max_duration_minutes =
 
 [instagram]
