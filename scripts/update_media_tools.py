@@ -51,8 +51,16 @@ def update_deno():
         raise ValueError("Unsupported Windows architecture for Deno.")
     name = f"deno-{architecture}-pc-windows-msvc.zip"
     url = f"https://github.com/denoland/deno/releases/download/{tag}/{name}"
-    with urlopen(url + ".sha256sum", timeout=15) as response:
-        expected = response.read(1024).decode("ascii").split()[0]
+    asset = next((asset for asset in release.get("assets", ()) if asset.get("name") == name), {})
+    asset_digest = asset.get("digest")
+    if asset_digest:
+        if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", asset_digest):
+            raise ValueError("Invalid Deno asset digest.")
+        expected = asset_digest.removeprefix("sha256:")
+    else:
+        with urlopen(url + ".sha256sum", timeout=15) as response:
+            checksums = response.read(1024).decode("ascii").split()
+        expected = checksums[0] if checksums else ""
     if not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
         raise ValueError("Invalid Deno checksum.")
     TOOLS.mkdir(parents=True, exist_ok=True)

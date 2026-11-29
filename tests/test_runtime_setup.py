@@ -55,3 +55,27 @@ class RuntimeSetupTests(unittest.TestCase):
                 self.assertEqual((Path(folder) / "deno.exe").read_bytes(), b"fixture")
                 update_media_tools.update_deno()
             self.assertEqual(download.call_count, 4)
+
+    def test_deno_uses_digest_for_the_zip_asset_without_a_checksum_file(self):
+        name = "deno-x86_64-pc-windows-msvc.zip"
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as package:
+            package.writestr("deno.exe", b"fixture")
+        content = archive.getvalue()
+        digest = hashlib.sha256(content).hexdigest()
+        metadata = json.dumps({"tag_name": "v2.3.0", "assets": [
+            {"name": name + ".sha256sum", "digest": "sha256:" + "0" * 64},
+            {"name": name, "digest": "sha256:" + digest},
+        ]}).encode()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(update_media_tools, "TOOLS", Path(folder)),
+            patch.object(update_media_tools.platform, "machine", return_value="AMD64"),
+            patch.object(update_media_tools, "urlopen", side_effect=[
+                io.BytesIO(metadata), io.BytesIO(content),
+            ]) as download,
+            patch.object(update_media_tools.subprocess, "run"),
+        ):
+            update_media_tools.update_deno()
+            self.assertEqual((Path(folder) / "deno.exe").read_bytes(), b"fixture")
+        self.assertTrue(download.call_args_list[1].args[0].endswith("/" + name))

@@ -45,7 +45,7 @@ Local mode also needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from your Telegr
 
 ## Run with Docker
 
-A version-tag build publishes separate images to GitHub Container Registry. Tag `v1.0.1` produces `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.1-linux-x64` and `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.1-linux-arm64`. After the first publish, set the package visibility to **Public** in GitHub Packages if the image should pull without signing in. Set `BOT_IMAGE` to override the image tag or architecture.
+A version-tag build publishes separate images to GitHub Container Registry. Tag `v1.0.2` produces `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.2-linux-x64` and `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.2-linux-arm64`. After the first publish, set the package visibility to **Public** in GitHub Packages if the image should pull without signing in. Set `BOT_IMAGE` to override the image tag or architecture.
 
 For Portainer on Docker Standalone, add a stack using the [compose.yaml](compose.yaml) template. Replace the indented text under `configs.bot_config.content` with your `config.txt`. Escape literal dollar signs as `$$`. Compose mounts the result as `/data/config.txt` and the named `bot_data` volume preserves sessions and Bot API state. Keep the same stack name and volume when updating the image. Local mode binds Bot API to loopback inside the container. [Compose configuration reference](https://docs.docker.com/reference/compose-file/configs/)
 

@@ -1,6 +1,6 @@
 services:
   telegram-downloader:
-    image: "${BOT_IMAGE:-ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.1-linux-x64}"
+    image: "${BOT_IMAGE:-ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.0.2-linux-x64}"
     pull_policy: missing
     init: true
     restart: unless-stopped
