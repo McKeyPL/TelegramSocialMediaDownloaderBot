@@ -29,6 +29,7 @@ def update_ytdlp():
     except (OSError, subprocess.SubprocessError):
         print("yt-dlp update failed; checking the existing installation.", file=sys.stderr)
     subprocess.run([sys.executable, "-m", "yt_dlp", "--version"], check=True)
+    subprocess.run([sys.executable, "-c", "import yt_dlp_ejs"], check=True)
 
 
 def update_deno():

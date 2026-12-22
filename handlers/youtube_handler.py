@@ -17,7 +17,7 @@ class YouTubeHandler(MediaHandler):
         self.enabled = enabled
         self.policy = policy or MediaPolicy()
         if not self.enabled:
-            print("YouTubeHandler is disabled.")
+            print(f"{type(self).__name__} is disabled.")
 
     def normalize_url(self, link: str) -> str:
         parsed = urlsplit(link)

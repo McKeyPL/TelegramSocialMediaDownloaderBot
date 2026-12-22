@@ -1,6 +1,7 @@
 import re
 import time
 from contextlib import ExitStack
+from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -58,7 +59,7 @@ class PostDataSender:
         short_caption = escape_markdown(short_caption)
 
         if post_data.poll:
-            long_caption = "*This post is a poll\!*\n\n" + long_caption
+            long_caption = "*This post is a poll\\!*\n\n" + long_caption
 
         if post_data.site == "twitter" and post_data.community_note:
             long_caption += self.parse_community_notes(post_data)
@@ -121,7 +122,7 @@ class PostDataSender:
             directory = None
             try:
                 for index, (value, media_type) in enumerate(post_data.media):
-                    if media_type not in {"photo", "gif", "video", "video_file"}:
+                    if media_type not in {"photo", "gif", "video", "video_file", "document"}:
                         continue
                     upload_limit = self.policy.upload_limit(media_type)
                     if media_type != "video_file":
@@ -148,16 +149,23 @@ class PostDataSender:
             if not prepared:
                 return self.bot.reply_to(msg_to_reply_to, self.error_message)
 
-            if len(prepared) == 1:
-                path, media_type = prepared[0]
-                media = self._upload_value(stack, path)
-                sent_message = self._send_single_media(
-                    orig_tg_msg, media, media_type, caption, post_data.spoiler, msg_to_reply_to,
-                )
-            else:
-                sent_message = self._send_album(
-                    orig_tg_msg, prepared, caption, post_data.spoiler, msg_to_reply_to,
-                )
+            sent_message = msg_to_reply_to
+            # Telegram cannot mix documents with photos or videos in an album.
+            for documents, items in groupby(prepared, key=lambda item: item[1] == "document"):
+                batch = list(items)
+                if documents or len(batch) == 1:
+                    for path, media_type in batch:
+                        with ExitStack() as files:
+                            sent_message = self._send_single_media(
+                                orig_tg_msg, self._upload_value(files, path), media_type,
+                                caption, post_data.spoiler, sent_message,
+                            )
+                        caption = Caption("", "")
+                else:
+                    sent_message = self._send_album(
+                        orig_tg_msg, batch, caption, post_data.spoiler, sent_message,
+                    )
+                    caption = Caption("", "")
         self.delete_handled_message(orig_tg_msg)
         return sent_message
 
@@ -169,7 +177,9 @@ class PostDataSender:
     def _send_single_media(self, original, media, media_type, caption, spoiler, reply_to):
         # Telegram accepts a longer caption as a separate message.
         long_caption = len(caption.long) > 1024
-        if media_type == "photo":
+        if media_type == "document":
+            send, field = self.bot.send_document, "document"
+        elif media_type == "photo":
             send, field = self.bot.send_photo, "photo"
         elif media_type == "gif":
             send, field = self.bot.send_animation, "animation"
@@ -179,10 +189,10 @@ class PostDataSender:
         sent = send(
             chat_id=original.chat.id,
             caption=caption.short if long_caption else caption.long,
-            has_spoiler=spoiler,
             reply_parameters=ReplyParameters(message_id=reply_to.message_id, allow_sending_without_reply=True),
             timeout=self.policy.timeout,
             **{field: media},
+            **({} if media_type == "document" else {"has_spoiler": spoiler}),
         )
         if long_caption:
             return self._send_caption(original, caption.long, sent)
@@ -190,7 +200,7 @@ class PostDataSender:
 
     def _send_album(self, original, prepared, caption, spoiler, reply_to):
         split = len(prepared) > 10
-        extra_caption = split or len(caption.long) > 1024
+        extra_caption = bool(caption.long) and (split or len(caption.long) > 1024)
         start = 0
         while start < len(prepared):
             end = min(start + 10, len(prepared))

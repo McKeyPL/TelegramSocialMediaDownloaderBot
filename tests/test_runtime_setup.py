@@ -12,6 +12,24 @@ from scripts import sync_requirements, update_media_tools
 
 
 class RuntimeSetupTests(unittest.TestCase):
+    def test_failed_migration_restores_the_original_environment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env = root / ".venv"
+            env.mkdir()
+            (env / "pyvenv.cfg").write_text("version = 3.10")
+
+            def fail_install(command, **kwargs):
+                if "venv" in command:
+                    env.mkdir()
+                else:
+                    raise OSError("installation failed")
+
+            with patch.object(sync_requirements.subprocess, "run", side_effect=fail_install):
+                with self.assertRaisesRegex(OSError, "installation failed"):
+                    sync_requirements.prepare_venv(root)
+            self.assertEqual((env / "pyvenv.cfg").read_text(), "version = 3.10")
+
     def test_sync_restores_pip_even_with_current_requirements_marker(self):
         requirements = Path(sync_requirements.__file__).resolve().parents[1] / "requirements.txt"
         digest = hashlib.sha256(requirements.read_bytes()).hexdigest()

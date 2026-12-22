@@ -1,6 +1,7 @@
 import re
 from hashlib import sha256
 from pathlib import Path
+from urllib.parse import parse_qs
 from uuid import uuid4
 
 import urllib3
@@ -22,6 +23,10 @@ def download_video(
     try:
         parts = parse_web_url(url)
         suffix = Path(parts.path).suffix
+        if site == "twitter" and parts.hostname == "pbs.twimg.com" and not suffix:
+            image_format = parse_qs(parts.query).get("format", [""])[0].lower()
+            if image_format in {"jpg", "jpeg", "png", "webp"}:
+                suffix = "." + image_format
         if not re.fullmatch(r"\.[a-zA-Z0-9]{1,10}", suffix):
             suffix = ".mp4"
         cache_key = sha256(f"{post_id}\n{url}".encode()).hexdigest()

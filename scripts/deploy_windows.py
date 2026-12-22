@@ -178,6 +178,8 @@ def release_python(release):
 
 
 def install_dependencies(release):
+    if sys.version_info < (3, 12):
+        raise DeploymentError("Use Python 3.12 or newer to prepare a release.")
     subprocess.run([sys.executable, "-m", "venv", ".venv"], cwd=release, check=True)
     python = release_python(release)
     subprocess.run(

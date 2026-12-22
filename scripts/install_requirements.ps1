@@ -7,88 +7,9 @@ This script will try to locate a Python executable and run:
 It is idempotent and returns a non-zero exit code on failure.
 #>
 
-try {
-    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-    $requirementsPath = Join-Path $scriptDir "..\requirements.txt" | Resolve-Path -ErrorAction Stop
-} catch {
-    Write-Error "Cannot find requirements.txt relative to script location."
-    exit 1
-}
-
-# workspace root (one level up from scripts folder)
-$workspaceRoot = (Resolve-Path (Join-Path $scriptDir "..") ).Path
-
-# virtual env path inside workspace
-$venvPath = Join-Path $workspaceRoot ".venv"
-
-# Try to use existing VIRTUAL_ENV or .venv if present
-if ($env:VIRTUAL_ENV) {
-    $candidate = Join-Path $env:VIRTUAL_ENV "Scripts\python.exe"
-    if (Test-Path $candidate) { $python = $candidate }
-}
-
-if (-not $python -and (Test-Path $venvPath)) {
-    $candidate = Join-Path $venvPath "Scripts\python.exe"
-    if (Test-Path $candidate) { $python = $candidate }
-}
-
-# Try to use a virtualenv if present
-if ($env:VIRTUAL_ENV) {
-    $candidate = Join-Path $env:VIRTUAL_ENV "Scripts\python.exe"
-    if (Test-Path $candidate) {
-        $python = $candidate
-    }
-}
-
-if (-not $python) {
-    # Try to ask the PATH 'python' first
-    try {
-        $py = & python -c "import sys;print(sys.executable)" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $py) { $python = $py.Trim() }
-    } catch {
-        $python = $null
-    }
-}
-
-if (-not $python) {
-    # Last resort: try py launcher
-    try {
-        $py = & py -c "import sys;print(sys.executable)" 2>$null
-        if ($LASTEXITCODE -eq 0 -and $py) { $python = $py.Trim() }
-    } catch {
-        $python = $null
-    }
-}
-
-if (-not $python) {
-    Write-Error "Python executable not found. Ensure Python is installed and available on PATH, or activate your virtual environment."
-    exit 2
-}
-
-Write-Output "Using Python: $python"
-
-# Create .venv inside the workspace if it doesn't exist, and prefer it for installs
-if (-not (Test-Path $venvPath)) {
-    Write-Output "Creating virtual environment at $venvPath"
-    & $python -m venv $venvPath
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "Failed to create virtual environment at $venvPath. Continuing with system python."
-    }
-}
-
-# Use venv's python when available
-$venvPython = Join-Path $venvPath "Scripts\python.exe"
-if (Test-Path $venvPython) {
-    $python = $venvPython
-}
-
-Write-Output "Using Python for installs: $python"
-
-& $python -m pip install --upgrade pip
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to upgrade pip"
-    exit $LASTEXITCODE
-}
+$scriptDir = $PSScriptRoot
+& (Join-Path $scriptDir 'ensure_venv.bat')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 function Install-FFmpeg {
     param(
@@ -184,11 +105,4 @@ if (-not (Install-FFmpeg -WorkspaceRoot (Join-Path $scriptDir ".."))) {
     Write-Output "ffmpeg is available."
 }
 
-& $python -m pip install -r $requirementsPath
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to install requirements"
-    exit $LASTEXITCODE
-}
-
-Write-Output "Requirements installed successfully."
 exit 0

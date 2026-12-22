@@ -4,7 +4,7 @@ beautifulsoup4
 tendo
 instagrapi
 selenium>=4.54.0
-yt-dlp
+yt-dlp[default]
 ffmpeg-python # yt-dlp additionally requires standalone ffmpeg
 # for instagrapi
 pillow

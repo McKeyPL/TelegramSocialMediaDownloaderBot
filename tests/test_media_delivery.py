@@ -12,6 +12,7 @@ from yt_dlp.utils import DownloadError
 import file_downloader
 import yt_dlp_wrapper
 from handlers.base import PostData
+from handlers.twitter_handler import TwitterHandler
 from handlers.youtube_handler import YouTubeHandler
 from media_policy import LOCAL_UPLOAD_BYTES, PHOTO_UPLOAD_BYTES, PUBLIC_UPLOAD_BYTES, MediaPolicy
 from post_data_sender import PostDataSender
@@ -99,6 +100,56 @@ class MediaDeliveryTests(unittest.TestCase):
 
     def post(self, *media):
         return PostData("youtube", "media", post_id="post", text="Body", media=list(media))
+
+    def test_long_x_photo_delivers_original_bytes_as_document(self):
+        url = "https://pbs.twimg.com/media/example?format=jpg&name=small"
+        data = PostData("twitter", "text", text="Body")
+        TwitterHandler()._check_media(data, {"media": {"all": [
+            {"type": "photo", "width": 372, "height": 4096, "url": url},
+        ]}})
+        payload = b"\xff\xd8original\xff\xd9"
+        response = Mock(headers={})
+        response.stream.return_value = [payload]
+
+        def verify_document(**kwargs):
+            self.assertNotIn("has_spoiler", kwargs)
+            self.assertEqual(kwargs["document"].read(), payload)
+            self.assertTrue(kwargs["document"].name.endswith(".jpg"))
+            self.assertEqual(kwargs["reply_parameters"].message_id, self.original.message_id)
+
+        self.telegram.send_document.side_effect = verify_document
+        with patch("file_downloader.open_public_url") as remote:
+            remote.return_value.__enter__.return_value = response
+            PostDataSender(self.telegram, "Error").send(self.original, data)
+        self.assertEqual(remote.call_args.args[0], url.replace("small", "orig"))
+        self.telegram.send_document.assert_called_once()
+        self.telegram.send_photo.assert_not_called()
+        self.telegram.delete_message.assert_called_once_with(1, 2)
+
+    def test_mixed_x_media_keep_order_and_source_on_partial_failure(self):
+        url = "https://pbs.twimg.com/media/example.jpg?name=orig"
+        photo = {"type": "photo", "width": 400, "height": 3999, "url": url}
+        data = PostData("twitter", "text", text="Body")
+        TwitterHandler()._check_media(data, {"media": {"all": [
+            photo, dict(photo, height=4000), photo, photo,
+        ]}})
+        self.assertEqual(data.media, [[url, kind] for kind in ("photo", "document", "photo", "photo")])
+        path = self.new_file("original.jpg", 12)
+        self.telegram.send_photo.return_value.message_id = 11
+        self.telegram.send_document.return_value.message_id = 12
+        self.telegram.send_media_group.side_effect = ReadTimeout("timeout")
+        sender = PostDataSender(self.telegram, "Error", policy=MediaPolicy(local=True))
+        with patch("file_downloader.download_video", return_value=str(path)), self.assertRaises(ReadTimeout):
+            sender.send(self.original, data)
+        document = self.telegram.send_document.call_args.kwargs
+        self.assertEqual(document["document"], path.resolve().as_uri())
+        self.assertEqual(document["reply_parameters"].message_id, 11)
+        self.assertEqual(document["caption"], "")
+        self.assertEqual(self.telegram.send_photo.call_args.kwargs["caption"], "Body")
+        album = self.telegram.send_media_group.call_args.kwargs
+        self.assertEqual(album["reply_parameters"].message_id, 12)
+        self.assertEqual(len(album["media"]), 2)
+        self.telegram.delete_message.assert_not_called()
 
     def test_public_rejects_large_file_local_sends_uri_without_reading_it(self):
         path = self.new_file("large video.mp4", PUBLIC_UPLOAD_BYTES + 1)

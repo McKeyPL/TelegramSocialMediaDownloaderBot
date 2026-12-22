@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import configparser
-import json
 import os
 import signal
 import sys
@@ -20,7 +19,7 @@ from media_policy import MediaPolicy
 from post_orchestrator import PostOrchestrator
 from post_data_sender import PostDataSender
 from related_post_resolver import RelatedPostResolver
-from runtime_config import RuntimeSettings, read_config
+from runtime_config import RuntimeSettings, parse_allowlists, read_config
 from telegram_routes import TelegramRoutes
 
 
@@ -92,9 +91,8 @@ def main() -> None:
     instance_lock = singleton.SingleInstance(
         lockfile=str(Path(tempfile.gettempdir()) / f"telegram-social-bot-{bot_identity}.lock"),
     )
-    raw_allowed_users = config['config']['allowed_users'].strip()
-    allowed_users = None if raw_allowed_users.upper() == "ALL" else json.loads(raw_allowed_users)
-    allowed_chats = json.loads(config['config']['allowed_chats'])
+    allowed_users, allowed_chats = parse_allowlists(config)
+    routing = HandlerRegistry.parse_routing(config)
 
     bot = create_bot(config)
     bot_id = bot.get_me().id
@@ -109,7 +107,7 @@ def main() -> None:
         allowed_chats,
     )
 
-    handler_registry = HandlerRegistry.create_from_config(config, media_policy=media_policy)
+    handler_registry = HandlerRegistry.create_from_config(config, media_policy=media_policy, routing=routing)
     handlers_to_process = handler_registry.get_active_handlers()
     supported_sites_regex = handler_registry.get_active_combined_regex()
 

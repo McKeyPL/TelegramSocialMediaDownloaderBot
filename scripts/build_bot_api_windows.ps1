@@ -107,14 +107,16 @@ try {
     Copy-Item -LiteralPath (Join-Path $share 'zlib\copyright') -Destination (Join-Path $licenses 'zlib.txt') -Force
 
     if (-not $BuildOnly) {
-        $python = @('.venv\Scripts\python.exe', '..\TelegramSocialMediaDownloaderBot\.venv\Scripts\python.exe') |
-            Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        $python = '.venv\Scripts\python.exe'
         $packageArgs = @('scripts/package_release.py', '--ref', 'HEAD', '--output-dir', 'dist',
             '--native-dir', $bundle, '--native-target', 'windows-x64', '--bot-api-commit', $BotApiCommit)
-        if ($python) {
+        if (Test-Path -LiteralPath $python) {
+            & $python -c 'import sys; sys.exit(sys.version_info < (3, 12))'
+        }
+        if ((Test-Path -LiteralPath $python) -and $LASTEXITCODE -eq 0) {
             Invoke-Checked (Resolve-Path -LiteralPath $python).Path $packageArgs
         } else {
-            Invoke-Checked 'py' (@('-3.10') + $packageArgs)
+            Invoke-Checked 'py' (@('-3.12') + $packageArgs)
         }
     }
 }

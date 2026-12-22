@@ -1,4 +1,5 @@
 import json
+import re
 from configparser import ConfigParser
 
 from media_policy import MediaPolicy
@@ -9,6 +10,7 @@ from .demoty_handler import DemotyHandler
 from .instagram_handler import InstagramHandler
 from .mastodon_handler import MastodonHandler
 from .ninegag_handler import NineGagHandler
+from .peertube_handler import PeerTubeHandler
 from .streamable_handler import StreamableHandler
 from .tiktok_handler import TikTokHandler
 from .twitter_handler import TwitterHandler
@@ -28,13 +30,12 @@ class HandlerRegistry:
         self._private_sites = private_sites
         self._group_sites = group_sites or {}
 
-    @classmethod
-    def create_from_config(cls, config: ConfigParser, *, media_policy: MediaPolicy | None = None):
-        policy = media_policy or MediaPolicy.from_config(config)
+    @staticmethod
+    def parse_routing(config: ConfigParser):
         known_sites = {
             handler.SITE_NAME for handler in (
                 BooruHandler, InstagramHandler, NineGagHandler, TikTokHandler, TwitterHandler,
-                DemotyHandler, YouTubeHandler, MastodonHandler, StreamableHandler, BlueskyHandler,
+                DemotyHandler, YouTubeHandler, MastodonHandler, StreamableHandler, BlueskyHandler, PeerTubeHandler,
             )
         }
 
@@ -58,12 +59,31 @@ class HandlerRegistry:
         group_sites = {}
         if config.has_section("sites.groups"):
             for group_id, value in config.items("sites.groups"):
-                if not group_id.startswith("-") or not group_id[1:].isascii() or not group_id[1:].isdecimal():
+                if not re.fullmatch(r"-[1-9][0-9]{0,15}", group_id) or int(group_id) <= -(1 << 52):
                     raise ValueError("[sites.groups] keys must be negative Telegram group IDs.")
                 group_sites[int(group_id)] = parse_sites(value, f"[sites.groups] {group_id}")
 
         scopes = [default_sites, private_sites, *group_sites.values()]
         enabled_sites = None if None in scopes else set().union(*scopes)
+        required = ["9gag", "youtube"]
+        if enabled_sites is None or InstagramHandler.SITE_NAME in enabled_sites:
+            required.append("instagram")
+        for section in required:
+            if not config.has_section(section):
+                raise ValueError(f"Missing [{section}] section.")
+        for section, key in (("9gag", "use_selenium"), ("instagram", "enabled"), ("instagram", "do_login"),
+                             ("youtube", "enabled"), ("streamable", "enabled"), ("bluesky", "enabled"),
+                             ("peertube", "enabled")):
+            try:
+                config.getboolean(section, key, fallback=None)
+            except ValueError:
+                raise ValueError(f"[{section}] {key} must be a boolean.") from None
+        return default_sites, private_sites, group_sites, enabled_sites
+
+    @classmethod
+    def create_from_config(cls, config: ConfigParser, *, media_policy: MediaPolicy | None = None, routing=None):
+        policy = media_policy or MediaPolicy.from_config(config)
+        default_sites, private_sites, group_sites, enabled_sites = routing or cls.parse_routing(config)
 
         handlers = [
             BooruHandler(),
@@ -84,6 +104,7 @@ class HandlerRegistry:
                 app_password=config.get("bluesky", "app_password", fallback=""),
                 policy=policy,
             ),
+            PeerTubeHandler(enabled=config.getboolean("peertube", "enabled", fallback=True), policy=policy),
         ]
         if enabled_sites is not None:
             for handler in handlers:

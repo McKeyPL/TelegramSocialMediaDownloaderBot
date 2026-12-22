@@ -70,13 +70,17 @@ class TelegramRoutes:
             msg_content = message.text.split()
 
             matched = False
+            processed = set()
             for handler in self.handlers_to_process:
                 if not self._site_allowed(message, handler.SITE_NAME):
                     continue
                 links = self._extract_site_links(
                     msg_content, handler.URL_REGEX)
                 for link in links:
+                    if handler.SITE_NAME == "peertube" and link in processed:
+                        continue
                     matched = True
+                    processed.add(link)
                     self.post_orchestrator.process_link_for_handler(
                         message,
                         link,

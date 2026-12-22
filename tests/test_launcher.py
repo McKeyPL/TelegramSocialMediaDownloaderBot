@@ -1,4 +1,5 @@
 import configparser
+import io
 import os
 import signal
 import socket
@@ -37,6 +38,42 @@ class LauncherTests(unittest.TestCase):
         config = read_config(path)
         self.assertEqual(config["bluesky"]["app_password"], "entry%fixture")
         self.assertEqual(RuntimeSettings.from_config(config).mode, "public")
+
+    def test_check_validates_routing_before_clients_and_redacts_values(self):
+        config = config_for()
+        config["config"].update(allowed_users="ALL", allowed_chats="[-123]")
+        config.read_dict({"instagram": {"enabled": "yes"}, "9gag": {"use_selenium": "no"},
+                          "youtube": {"enabled": "yes"}})
+        path = self.data_dir / "config.txt"
+        with (
+            patch("sys.argv", ["run_bot.py", "--data-dir", str(self.data_dir), "--check"]),
+            patch("handlers.instagram_handler.Client") as instagram,
+            patch.object(run_bot, "run") as start,
+        ):
+            with path.open("w") as output:
+                config.write(output)
+            self.assertEqual(run_bot.main(), 0)
+            for section, key, value, setting in (
+                ("sites", "enabled", '["secret"]', "[sites] enabled"),
+                ("sites", "private", "secret", "[sites] private"),
+                ("sites.groups", "-0", "ALL", "[sites.groups]"),
+                ("sites.groups", "-123", '["secret"]', "[sites.groups] -123"),
+                ("config", "allowed_users", "[true]", "allowed_users"),
+                ("config", "allowed_users", "[-1]", "allowed_users"),
+                ("config", "allowed_chats", '["secret"]', "allowed_chats"),
+                ("config", "allowed_chats", "secret", "allowed_chats"),
+                ("youtube", "enabled", "secret", "[youtube] enabled"),
+            ):
+                with self.subTest(setting=setting), patch("sys.stderr", new_callable=io.StringIO) as errors:
+                    invalid = read_config(path)
+                    invalid.read_dict({section: {key: value}})
+                    with patch.object(run_bot, "read_config", return_value=invalid):
+                        self.assertEqual(run_bot.main(), 1)
+                    self.assertIn(setting, errors.getvalue())
+                    self.assertNotIn("secret", errors.getvalue())
+                    self.assertNotIn("123:fixture", errors.getvalue())
+            instagram.assert_not_called()
+            start.assert_not_called()
 
     def test_public_bot_resets_endpoint_and_local_requires_launcher(self):
         config = config_for("local")

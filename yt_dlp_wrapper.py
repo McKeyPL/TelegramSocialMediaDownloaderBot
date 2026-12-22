@@ -55,6 +55,45 @@ def get_video_info(link):
         return ydl.extract_info(link, download=False)
 
 
+def select_http_formats(formats):
+    with yt_dlp.YoutubeDL({**ydl_options, "quiet": True}) as ydl:
+        info = ydl.process_ie_result({"id": "video", "title": "Video", "formats": formats}, download=False)
+    return info.get("requested_formats") or [info]
+
+
+def download_mp4_formats(formats, *, policy, max_filesize):
+    from file_downloader import download_video
+
+    DOWNLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+    directory = Path(mkdtemp(prefix="download-", dir=DOWNLOAD_ROOT)).resolve()
+    try:
+        remaining = max_filesize
+        inputs = []
+        for index, media in enumerate(formats):
+            file = download_video(media["url"], "peertube", str(index), directory=directory, max_bytes=remaining)
+            if not file:
+                raise MediaLimitError("Could not download the selected media")
+            remaining -= Path(file).stat().st_size
+            inputs.append(ffmpeg.input(file, format="mov", protocol_whitelist="file"))
+        path = directory / "video.mp4"
+        streams = [inputs[0].video, inputs[-1].audio] if len(inputs) > 1 else inputs
+        ffmpeg.output(*streams, str(path), c="copy", movflags="+faststart").run(capture_stderr=True)
+        size = path.stat().st_size
+        if not 0 < size <= max_filesize:
+            raise MediaLimitError("Media exceeded the configured download size limit")
+        upload_limit = policy.upload_limit()
+        if not policy.local and size > upload_limit:
+            selected = formats[0]
+            vertical = selected["height"] > selected["width"]
+            path = Path(compress_video(str(path), size, vertical, upload_limit=upload_limit))
+        if not 0 < path.stat().st_size <= upload_limit:
+            raise MediaLimitError("Media exceeded the configured upload size limit")
+        return str(path)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+
+
 def is_within_download_limits(info, *, max_filesize: int | None, max_duration: int | None) -> bool:
     if not isinstance(info, dict):
         return False

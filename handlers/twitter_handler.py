@@ -1,6 +1,7 @@
 import json
 import time
 import traceback
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import requests
 
@@ -9,6 +10,7 @@ from handlers.base import MediaHandler, PostData
 
 class TwitterHandler(MediaHandler):
     SITE_NAME = "twitter"
+    DOCUMENT_HEIGHT_RATIO = 10
     URL_REGEX = r"((http(s)?://)|^| )(www\.)?((fixup|fixv)?x|(fx|vx)?twitter)\.com/.+"
 
     def handle(self, link: str) -> PostData | None:
@@ -85,7 +87,20 @@ class TwitterHandler(MediaHandler):
 
         post_data.post_type = "media"
         for media_item in all_media:
-            post_data.media.append([media_item['url'], media_item['type']])
+            url = media_item["url"]
+            kind = media_item["type"]
+            width = media_item.get("width")
+            height = media_item.get("height")
+            if (kind == "photo" and isinstance(width, int) and isinstance(height, int)
+                    and width > 0 and height >= self.DOCUMENT_HEIGHT_RATIO * width):
+                parts = urlsplit(url)
+                if parts.hostname == "pbs.twimg.com":
+                    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+                             if key != "name"]
+                    query.append(("name", "orig"))
+                    url = parts._replace(query=urlencode(query)).geturl()
+                kind = "document"
+            post_data.media.append([url, kind])
 
         possibly_sensitive = tweet.get("possibly_sensitive")
         if possibly_sensitive is not None:

@@ -1,6 +1,7 @@
 import contextlib
 import configparser
 import io
+import json
 import re
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from handlers import youtube_handler
 from handlers.base import PostData
 from handlers.bluesky_handler import BlueskyHandler
 from handlers.mastodon_handler import MastodonHandler
+from handlers.peertube_handler import PeerTubeHandler
 from handlers.streamable_handler import StreamableHandler
 from media_policy import MediaPolicy
 from post_data_sender import PostDataSender
@@ -181,6 +183,48 @@ class IntegrationTests(unittest.TestCase):
         self.config["sites"]["enabled"] = '["unknown"]'
         with self.assertRaisesRegex(ValueError, "known site names"):
             HandlerRegistry.create_from_config(self.config)
+
+    def test_peertube_routes_unknown_domains_and_honors_chat_allowlist(self):
+        url = "https://new.example/w/4jJ1Ma2LKdYsuCtrE3Lci2"
+        self.config["sites.groups"] = {"-1001": '["peertube"]', "-1002": '[]'}
+        self.start_offline_bot()
+        with patch.object(PeerTubeHandler, "handle", return_value=None) as handle:
+            self.dispatch(url, chat_id=-1001)
+            self.dispatch(url, chat_id=-1002)
+        handle.assert_called_once_with(url)
+        self.telegram.reply_to.assert_not_called()
+
+    def test_peertube_selects_limited_format_and_preserves_metadata(self):
+        short_id = "4jJ1Ma2LKdYsuCtrE3Lci2"
+        url = f"https://new.example/w/{short_id}"
+        uuid = "1ae8b20e-6219-4e10-b7d6-9a6702e11ee7"
+        video = {
+            "uuid": uuid, "shortUUID": short_id, "privacy": {"id": 1},
+            "name": "Example", "duration": 453, "account": {"id": 3, "displayName": "Author"},
+            "streamingPlaylists": [{"files": [
+                {"id": 1, "height": 720, "width": 1280, "size": 20,
+                 "fileUrl": "https://cdn.example/720.mp4"},
+                {"id": 2, "height": 1080, "width": 1920, "size": 25,
+                 "fileUrl": "https://cdn.example/1080.mp4"},
+            ]}],
+        }
+        with (
+            patch("handlers.peertube_handler.open_public_url") as remote,
+            patch("yt_dlp_wrapper.download_mp4_formats", return_value="video.mp4") as download,
+        ):
+            read = remote.return_value.__enter__.return_value.read
+            read.return_value = json.dumps(video).encode()
+            result = PeerTubeHandler().handle(url + "?start=10")
+            self.assertEqual((result.post_id, result.url, result.text, result.author),
+                             (uuid, url, "Example", "Author (ID: 3)"))
+            self.assertEqual(download.call_args.args[0][0]["height"], 720)
+            self.assertEqual(remote.call_args.args[0], f"https://new.example/api/v1/videos/{short_id}")
+            self.assertEqual(PeerTubeHandler(policy=MediaPolicy(max_download_bytes=10)).handle(url).post_type, "error")
+            self.assertEqual(PeerTubeHandler(policy=MediaPolicy(max_duration_seconds=100)).handle(url).post_type, "error")
+            video["privacy"]["id"] = 3
+            read.return_value = json.dumps(video).encode()
+            self.assertEqual(PeerTubeHandler().handle(url).post_type, "error")
+            download.assert_called_once()
 
     def test_photo_sends_to_original_chat_and_replies_to_message(self):
         message = SimpleNamespace(chat=SimpleNamespace(id=8), message_id=10, id=10)

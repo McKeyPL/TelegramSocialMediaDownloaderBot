@@ -18,7 +18,7 @@ from pathlib import Path
 
 from media_policy import MediaPolicy
 from native_release import install_native_api
-from runtime_config import RuntimeSettings, read_config
+from runtime_config import RuntimeSettings, parse_allowlists, read_config
 
 
 ROOT = Path(__file__).resolve().parent
@@ -241,6 +241,11 @@ def main():
             raise ValueError("Configure a valid bot token in config.txt")
         settings = RuntimeSettings.from_config(config)
         MediaPolicy.from_config(config)
+        if not args.log_out:
+            from handlers import HandlerRegistry
+
+            parse_allowlists(config)
+            HandlerRegistry.parse_routing(config)
         if args.check:
             if settings.mode == "local":
                 check_port_available(settings.port)

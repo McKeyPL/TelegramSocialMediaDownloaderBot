@@ -83,7 +83,7 @@ def install(archive, digest):
             [sys.executable, str(ROOT / "run_bot.py"), "--data-dir", staging, "--check"], check=True,
         )
         staged.replace(destination)
-    print("Local config saved in local-data\config.txt.")
+    print(r"Local config saved in local-data\config.txt.")
     print("For a migrated token, stop the public bot and log out before running start_bot_local.bat.")
 
 

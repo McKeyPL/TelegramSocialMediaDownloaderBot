@@ -1,4 +1,5 @@
 import configparser
+import json
 import locale
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,28 @@ def read_config(path: Path) -> configparser.ConfigParser:
         decoded = encoded.decode(locale.getpreferredencoding(False))
     config.read_string(decoded, source=str(path))
     return config
+
+
+def parse_allowlists(config):
+    def ids(key):
+        value = config.get("config", key, fallback="").strip()
+        if key == "allowed_users" and value.upper() == "ALL":
+            return None
+        error = f"[config] {key} must contain a JSON list of valid Telegram IDs."
+        try:
+            entries = json.loads(value)
+        except ValueError:
+            raise ValueError(error) from None
+        if not isinstance(entries, list):
+            raise ValueError(error)
+        for entry in entries:
+            if type(entry) is not int or not 0 < abs(entry) < (1 << 52):
+                raise ValueError(error)
+            if key == "allowed_users" and entry < 0:
+                raise ValueError(error)
+        return entries
+
+    return ids("allowed_users"), ids("allowed_chats")
 
 
 @dataclass(frozen=True)
