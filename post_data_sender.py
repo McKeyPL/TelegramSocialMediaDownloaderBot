@@ -1,14 +1,16 @@
 import re
 import time
 from contextlib import ExitStack
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from telebot.formatting import escape_markdown
-from telebot.types import (InputMediaPhoto, InputMediaVideo,
+from telebot.types import (InputFile, InputMediaPhoto, InputMediaVideo,
                            LinkPreviewOptions, ReplyParameters)
 
+import file_converter
 import file_downloader
 import yt_dlp_wrapper
 from handlers.base import PostData
@@ -157,7 +159,7 @@ class PostDataSender:
                     for path, media_type in batch:
                         with ExitStack() as files:
                             sent_message = self._send_single_media(
-                                orig_tg_msg, self._upload_value(files, path), media_type,
+                                orig_tg_msg, files, path, media_type,
                                 caption, post_data.spoiler, sent_message,
                             )
                         caption = Caption("", "")
@@ -174,7 +176,13 @@ class PostDataSender:
             return path.as_uri()
         return stack.enter_context(path.open("rb"))
 
-    def _send_single_media(self, original, media, media_type, caption, spoiler, reply_to):
+    def _video_preview(self, files, path, key):
+        frame = file_converter.first_frame_jpeg(path)
+        if frame is None:
+            return {}
+        return {key: InputFile(files.enter_context(BytesIO(frame)), file_name="first-frame.jpg")}
+
+    def _send_single_media(self, original, files, path, media_type, caption, spoiler, reply_to):
         # Telegram accepts a longer caption as a separate message.
         long_caption = len(caption.long) > 1024
         if media_type == "document":
@@ -186,12 +194,17 @@ class PostDataSender:
         else:
             send, field = self.bot.send_video, "video"
 
+        media = self._upload_value(files, path)
+        preview = {}
+        if field in {"video", "animation"}:
+            preview = self._video_preview(files, path, "cover" if field == "video" else "thumbnail")
         sent = send(
             chat_id=original.chat.id,
             caption=caption.short if long_caption else caption.long,
             reply_parameters=ReplyParameters(message_id=reply_to.message_id, allow_sending_without_reply=True),
             timeout=self.policy.timeout,
             **{field: media},
+            **preview,
             **({} if media_type == "document" else {"has_spoiler": spoiler}),
         )
         if long_caption:
@@ -207,12 +220,16 @@ class PostDataSender:
             if len(prepared) - end == 1:
                 end -= 1  # Each Telegram media group needs at least two items.
             with ExitStack() as files:
-                group = [
-                    (InputMediaPhoto if kind == "photo" else InputMediaVideo)(
-                        media=self._upload_value(files, path), has_spoiler=spoiler,
-                    )
-                    for path, kind in prepared[start:end]
-                ]
+                group = []
+                for path, kind in prepared[start:end]:
+                    media = self._upload_value(files, path)
+                    if kind == "photo":
+                        item = InputMediaPhoto(media=media, has_spoiler=spoiler)
+                    else:
+                        item = InputMediaVideo(
+                            media=media, has_spoiler=spoiler, **self._video_preview(files, path, "cover"),
+                        )
+                    group.append(item)
                 group[0].caption = caption.short if extra_caption else caption.long
                 sent = self.bot.send_media_group(
                     chat_id=original.chat.id,

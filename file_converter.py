@@ -4,6 +4,24 @@ import time
 import traceback
 
 
+def first_frame_jpeg(path):
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-v", "error",
+                "-protocol_whitelist", "file",
+                "-format_whitelist", "mov,matroska,webm,gif,avi,mpegts,flv,ogg,mpeg",
+                "-i", str(path), "-map", "0:V:0", "-frames:v", "1",
+                "-vf", "scale=320:320:force_original_aspect_ratio=decrease,setsar=1",
+                "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+            ],
+            capture_output=True, check=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if 0 < len(result.stdout) < 200_000 else None
+
+
 def convert_webm_to_mp4(webm_filename):
     temp_filename = webm_filename + ".temp." + str(time.time()) + ".mp4"
     final_filename = webm_filename + ".mp4"

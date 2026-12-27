@@ -7,6 +7,7 @@ from threading import Event
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.common.exceptions import WebDriverException
+from urllib3.exceptions import ReadTimeoutError
 
 from handlers.base import MediaHandler, PostData
 from outbound_http import open_public_url, parse_web_url, validate_public_url
@@ -32,7 +33,11 @@ class NineGagHandler(MediaHandler):
                 link, allowed_host=self.HOSTS.__contains__, assume_https=True,
             ).geturl()
             if self.use_selenium:
-                page_source = self._handle_url_with_selenium(link)
+                try:
+                    page_source = self._handle_url_with_selenium(link)
+                except (WebDriverException, ReadTimeoutError) as exc:
+                    print(f"9GAG Firefox failed ({type(exc).__name__}); retrying over HTTPS.")
+                    page_source = self._handle_url_with_requests(link)
             else:
                 page_source = self._handle_url_with_requests(link)
 

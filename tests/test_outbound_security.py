@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from selenium.common.exceptions import TimeoutException, WebDriverException
-from urllib3.exceptions import ProtocolError
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 import file_downloader
 import outbound_http
@@ -159,7 +159,7 @@ class OutboundSecurityTests(unittest.TestCase):
         self.assertEqual(result.media, [[image, "photo"]])
         self.assertEqual(self.pool.urlopen.call_args.kwargs["timeout"].read_timeout, 25)
 
-    def test_firefox_checks_requests_and_quits_on_navigation_timeout(self):
+    def test_firefox_checks_requests_and_quits_before_https_fallback_on_timeout(self):
         firefox = self.enter_patch("handlers.ninegag_handler.webdriver.Firefox")
         browser = firefox.return_value
         allowed = Mock(url="https://9gag.com/gag/example")
@@ -173,7 +173,19 @@ class OutboundSecurityTests(unittest.TestCase):
             raise TimeoutException("timeout")
 
         browser.get.side_effect = navigate
-        self.assertIsNone(NineGagHandler().handle(allowed.url))
+        image = "https://img.9cache.com/photo.jpg"
+        post = {"id": "example", "url": allowed.url, "title": "Photo",
+                "type": "Photo", "images": {"image700": {"url": image}}}
+        script_json = json.dumps(json.dumps({"data": {"post": post}}))
+        body = f'<script type="text/javascript">window._config = JSON.parse({script_json});</script>'.encode()
+
+        def https_after_quit(*args, **kwargs):
+            browser.quit.assert_called_once()
+            return http_response(body=body)
+
+        self.pool.urlopen.side_effect = https_after_quit
+        self.assertEqual(NineGagHandler().handle(allowed.url).media, [[image, "photo"]])
+        self.pool.urlopen.assert_called_once()
         allowed.fail.assert_not_called()
         allowed.continue_request.assert_called_once()
         blocked.fail.assert_called_once()
@@ -189,6 +201,30 @@ class OutboundSecurityTests(unittest.TestCase):
         self.assertIsNone(NineGagHandler().handle("https://9gag.com/gag/example"))
         browser.get.assert_not_called()
         browser.quit.assert_called_once()
+
+    def test_firefox_driver_timeouts_retry_over_https(self):
+        firefox = self.enter_patch("handlers.ninegag_handler.webdriver.Firefox")
+        url = "https://9gag.com/gag/example"
+        for stage, error in (
+            ("get", ReadTimeoutError(None, url, "read timeout")),
+            ("network.add_request_handler", WebDriverException(
+                "Timed out waiting for response to BiDi command 1"
+            )),
+            ("network.add_request_handler", WebDriverException(
+                "Timed out waiting for connection to start"
+            )),
+        ):
+            with self.subTest(stage=stage):
+                browser = Mock()
+                firefox.return_value = browser
+                target = browser
+                for name in stage.split("."):
+                    target = getattr(target, name)
+                target.side_effect = error
+                with patch.object(NineGagHandler, "_handle_url_with_requests", return_value="") as retry:
+                    self.assertIsNone(NineGagHandler().handle(url))
+                retry.assert_called_once_with(url)
+                browser.quit.assert_called_once()
 
     def test_firefox_ignores_cancelled_and_late_requests_during_cleanup(self):
         browser = self.enter_patch("handlers.ninegag_handler.webdriver.Firefox").return_value

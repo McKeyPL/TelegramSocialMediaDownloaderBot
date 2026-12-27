@@ -2,12 +2,13 @@
 
 Telegram bot for downloading and sharing posts and media from supported sites.
 
-See the [changelog](CHANGELOG.md) for v1.1.0 and upgrade notes.
+See the [changelog](CHANGELOG.md) for v1.2.0 and upgrade notes.
 
 ## What the bot does
 
 - Downloads public PeerTube videos from any public instance that exposes a complete MP4 file, including fragmented MP4 files listed in the HLS API. The caption includes the title, author, author ID and source link.
 - Sends X images at least ten times as tall as they are wide as documents. For images hosted by X, it requests the `orig` CDN variant and preserves the downloaded bytes. Other X images still arrive as photos.
+- Uses the first frame as the cover for videos, including each video in an album. If a cover cannot be generated, the bot still sends the video.
 - Supports 9GAG, Bluesky, Booru, Demotywatory, Instagram, Mastodon and Misskey, Streamable, TikTok, X and YouTube. Availability depends on the enabled handlers and the chat's site allowlist.
 
 ## Install and start
@@ -59,7 +60,7 @@ Local mode also needs `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from your Telegr
 
 ## Run with Docker
 
-A version-tag build publishes separate images to GitHub Container Registry. The v1.1.0 build targets `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.1.0-linux-x64` and `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.1.0-linux-arm64`. Use `BOT_IMAGE` to select the tag or architecture.
+A version-tag build publishes separate images to GitHub Container Registry. The v1.2.0 build targets `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.2.0-linux-x64` and `ghcr.io/mckeypl/telegramsocialmediadownloaderbot:v1.2.0-linux-arm64`. Use `BOT_IMAGE` to select the tag or architecture.
 
 For Portainer on Docker Standalone, add a stack using the [compose.yaml](compose.yaml) template. Replace the indented text under `configs.bot_config.content` with your `config.txt`. Escape literal dollar signs as `$$`. Compose mounts the result as `/data/config.txt` and the named `bot_data` volume preserves sessions and Bot API state. Keep the same stack name and volume when updating the image. Local mode binds Bot API to loopback inside the container. [Compose configuration reference](https://docs.docker.com/reference/compose-file/configs/)
 

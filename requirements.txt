@@ -1,4 +1,4 @@
-pyTelegramBotAPI>=4.18.0
+pyTelegramBotAPI>=4.38.0
 getuseragent
 beautifulsoup4
 tendo

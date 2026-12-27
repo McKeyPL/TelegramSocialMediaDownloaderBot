@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.2.0
+
+### Added
+
+- Extract the first video frame with FFmpeg and attach it as the Telegram video cover. Covers work for individual videos and for each video in an album, across all supported sources and both Bot API modes. The original video is sent without re-encoding for cover generation.
+- For animations, send the first frame as a thumbnail when available. Telegram may generate its own thumbnail.
+- Continue sending the video or animation normally if FFmpeg cannot extract a frame, exceeds the 10-second limit, or produces an oversized image. One missing cover does not affect the rest of an album.
+
+### Fixed
+
+- Retry the 9GAG page over the existing verified HTTPS transport after Firefox WebDriver failures. This covers navigation and local WebDriver read timeouts as well as failures to start or use BiDi. Firefox requests still use the existing destination checks, and HTTPS certificate verification stays enabled.
+
+### Changed
+
+- Require pyTelegramBotAPI 4.38.0 or later for cover attachments. FFmpeg remains a host prerequisite for standalone installs and is included in the Docker image.
+- Update the default Compose image to v1.2.0. No new configuration is needed.
+
+[Full comparison with v1.1.0](https://github.com/McKeyPL/TelegramSocialMediaDownloaderBot/compare/v1.1.0...v1.2.0)
+
 ## v1.1.0 — 2026-12-22
 
 ### Added

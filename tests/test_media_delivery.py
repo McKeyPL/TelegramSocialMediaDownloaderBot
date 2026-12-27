@@ -1,3 +1,4 @@
+import json
 import unittest
 from configparser import ConfigParser
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from requests.exceptions import ReadTimeout
+from telebot import apihelper
 from yt_dlp.utils import DownloadError
 
 import file_downloader
@@ -100,6 +102,42 @@ class MediaDeliveryTests(unittest.TestCase):
 
     def post(self, *media):
         return PostData("youtube", "media", post_id="post", text="Body", media=list(media))
+
+    def test_video_uses_cover_and_sends_normally_when_frame_is_missing(self):
+        clip = self.new_file("first.mp4", 1)
+        sender = PostDataSender(self.telegram, "Error")
+        observed = []
+
+        def capture(**kwargs):
+            cover = kwargs.get("cover")
+            observed.append(cover.file.read() if cover else None)
+
+        self.telegram.send_video.side_effect = capture
+        with patch("file_converter.first_frame_jpeg", side_effect=[b"frame", None]) as extract:
+            sender.send(self.original, self.post([clip, "video_file"]))
+            sender.send(self.original, self.post([clip, "video_file"]))
+        self.assertEqual(observed, [b"frame", None])
+        self.assertEqual([call.args[0] for call in extract.call_args_list], [clip.resolve()] * 2)
+
+    def test_local_album_attaches_cover_separately_from_video_uri(self):
+        first = self.new_file("first.mp4", 1)
+        second = self.new_file("second.mp4", 1)
+        self.telegram.send_media_group.return_value = [SimpleNamespace(message_id=7)]
+        sender = PostDataSender(self.telegram, "Error", policy=MediaPolicy(local=True))
+
+        def capture(**kwargs):
+            encoded, attachments = apihelper.convert_input_media_array(kwargs["media"])
+            video, fallback = json.loads(encoded)
+            self.assertEqual(video["media"], first.resolve().as_uri())
+            self.assertEqual(fallback["media"], second.resolve().as_uri())
+            self.assertEqual(attachments[video["cover"].removeprefix("attach://")].file.read(), b"frame")
+            self.assertNotIn("cover", fallback)
+            return self.telegram.send_media_group.return_value
+
+        self.telegram.send_media_group.side_effect = capture
+        with patch("file_converter.first_frame_jpeg", side_effect=[b"frame", None]):
+            sender.send(self.original, self.post([first, "video_file"], [second, "video_file"]))
+        self.telegram.send_media_group.assert_called_once()
 
     def test_long_x_photo_delivers_original_bytes_as_document(self):
         url = "https://pbs.twimg.com/media/example?format=jpg&name=small"
